@@ -7,6 +7,10 @@ import {
   isAiConfigured,
   setAiServerInstructions,
   setAiPersonality,
+  addAiMemory,
+  getAiMemories,
+  forgetAiMemory,
+  clearAiMemories,
 } from '../../services/aiService.js';
 
 const data = new SlashCommandBuilder()
@@ -45,6 +49,41 @@ const data = new SlashCommandBuilder()
     subcommand
       .setName('clear-config')
       .setDescription('Remove server-wide AI instructions (Manage Server required).'),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('remember')
+      .setDescription('Save a private fact for PrestoGPT to remember about you.')
+      .addStringOption((option) =>
+        option
+          .setName('fact')
+          .setDescription('A useful detail you want PrestoGPT to remember.')
+          .setRequired(true)
+          .setMaxLength(180),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('memories')
+      .setDescription('View the private memories you have saved.'),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('forget')
+      .setDescription('Remove one of your saved memories.')
+      .addIntegerOption((option) =>
+        option
+          .setName('number')
+          .setDescription('The memory number shown by /ai memories.')
+          .setRequired(true)
+          .setMinValue(1)
+          .setMaxValue(20),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('clear-memory')
+      .setDescription('Delete all of your saved PrestoGPT memories.'),
   )
   .addSubcommand((subcommand) =>
     subcommand
@@ -107,6 +146,48 @@ export default {
       await clearAiConversation(client, interaction.guildId, interaction.user.id);
       return InteractionHelper.safeEditReply(interaction, {
         content: 'Your PrestoGPT conversation history has been cleared.',
+      });
+    }
+
+    if (subcommand === 'remember') {
+      const fact = interaction.options.getString('fact', true);
+      const result = await addAiMemory(client, interaction.guildId, interaction.user.id, fact);
+      if (result.reason === 'duplicate') {
+        return InteractionHelper.safeEditReply(interaction, { content: 'I already have that saved.' });
+      }
+      if (result.reason === 'limit') {
+        return InteractionHelper.safeEditReply(interaction, { content: 'Your memory list is full (20 items). Remove one with /ai forget or clear it with /ai clear-memory.' });
+      }
+      return InteractionHelper.safeEditReply(interaction, {
+        content: `Saved to your private PrestoGPT memories. I can now use it in future chats. (${result.memories.length}/20)`,
+      });
+    }
+
+    if (subcommand === 'memories') {
+      const memories = await getAiMemories(client, interaction.guildId, interaction.user.id);
+      const fullList = memories.map((memory, index) => `**${index + 1}.** ${memory}`).join('\n');
+      const content = memories.length
+        ? (fullList.length > 1750 ? `${fullList.slice(0, 1747)}…` : fullList)
+        : 'You have no saved memories yet. Use /ai remember to save something.';
+      return InteractionHelper.safeEditReply(interaction, {
+        content: `**Your private PrestoGPT memories**\n${content}`,
+      });
+    }
+
+    if (subcommand === 'forget') {
+      const number = interaction.options.getInteger('number', true);
+      const result = await forgetAiMemory(client, interaction.guildId, interaction.user.id, number);
+      return InteractionHelper.safeEditReply(interaction, {
+        content: result.removed
+          ? `Memory #${number} has been removed.`
+          : `Memory #${number} does not exist. Use /ai memories to see your list.`,
+      });
+    }
+
+    if (subcommand === 'clear-memory') {
+      await clearAiMemories(client, interaction.guildId, interaction.user.id);
+      return InteractionHelper.safeEditReply(interaction, {
+        content: 'All of your saved PrestoGPT memories have been deleted.',
       });
     }
 
