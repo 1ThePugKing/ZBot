@@ -1,3 +1,8 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import { getAutoModConfig, updateAutoModConfig } from './autoModService.js';
+import { getAiKnowledge, addAiKnowledge, removeAiKnowledge, setAiPersonality } from './aiService.js';
+
 const page = \`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrestoGPT Dashboard</title>
 <style>
