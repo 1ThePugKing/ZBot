@@ -59,15 +59,15 @@ export default {
       });
     }
 
-    if (!isAiConfigured()) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'PrestoGPT AI is not configured yet. The bot owner needs to add the AI_API_KEY environment variable in Railway.',
-      });
-    }
-
     const subcommand = interaction.options.getSubcommand();
 
     if (subcommand === 'chat') {
+      if (!isAiConfigured()) {
+        return InteractionHelper.safeEditReply(interaction, {
+          content: 'PrestoGPT AI is not configured yet. The bot owner needs to add the AI_API_KEY environment variable in Railway.',
+        });
+      }
+
       try {
         const prompt = interaction.options.getString('prompt', true);
         const answer = await askPrestoGPT(client, interaction, prompt);
