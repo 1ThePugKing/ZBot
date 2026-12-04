@@ -56,6 +56,7 @@ const data = new SlashCommandBuilder()
           .setDescription('The personality PrestoGPT should use.')
           .setRequired(true)
           .addChoices(
+            { name: 'Presto (Default)', value: 'presto' },
             { name: 'Balanced', value: 'balanced' },
             { name: 'Friendly', value: 'friendly' },
             { name: 'Professional', value: 'professional' },
@@ -119,6 +120,7 @@ export default {
       const personality = interaction.options.getString('preset', true);
       await setAiPersonality(client, interaction.guildId, personality);
       const labels = {
+        presto: 'Presto (Default)',
         balanced: 'Balanced',
         friendly: 'Friendly',
         professional: 'Professional',
