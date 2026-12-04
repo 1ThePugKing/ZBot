@@ -118,6 +118,7 @@ function hasManagePermission(guild) {
 }
 
 export function registerDashboardRoutes(app, client) {
+  app.use(express.json({ limit: '32kb' }));
   const production = process.env.NODE_ENV === 'production';
   const clientId = process.env.CLIENT_ID || client.config?.bot?.clientId;
   const clientSecret = process.env.DASHBOARD_CLIENT_SECRET;
@@ -287,8 +288,15 @@ export function registerDashboardRoutes(app, client) {
     if (personality && !allowed.includes(personality)) return res.status(400).json({ error: 'Invalid AI personality.' });
     if (typeof instructions !== 'string' || instructions.length > 1800) return res.status(400).json({ error: 'Instructions must be 1,800 characters or fewer.' });
     if (personality) await setAiPersonality(client, guild.id, personality);
-    if (instructions.trim()) await setAiServerInstructions(client, guild.id, instructions);
-    else if (Object.hasOwn(req.body || {}, 'instructions')) await client.db.delete(`guild:${guild.id}:ai:settings`);
+    if (Object.hasOwn(req.body || {}, 'instructions')) {
+      const key = `guild:${guild.id}:ai:settings`;
+      const current = await client.db.get(key, {});
+      const next = { ...(current && typeof current === 'object' ? current : {}) };
+      if (instructions.trim()) next.instructions = instructions.trim();
+      else delete next.instructions;
+      if (Object.keys(next).length) await client.db.set(key, next);
+      else await client.db.delete(key);
+    }
     res.json({ success: true });
   });
 
