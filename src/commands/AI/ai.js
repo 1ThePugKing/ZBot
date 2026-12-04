@@ -1,0 +1,113 @@
+import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
+import { InteractionHelper } from '../../utils/interactionHelper.js';
+import {
+  askPrestoGPT,
+  clearAiConversation,
+  clearAiServerInstructions,
+  isAiConfigured,
+  setAiServerInstructions,
+} from '../../services/aiService.js';
+
+const data = new SlashCommandBuilder()
+  .setName('ai')
+  .setDescription('Chat privately with PrestoGPT.')
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('chat')
+      .setDescription('Ask PrestoGPT a question.')
+      .addStringOption((option) =>
+        option
+          .setName('prompt')
+          .setDescription('What would you like to ask?')
+          .setRequired(true)
+          .setMaxLength(1800),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('reset')
+      .setDescription('Clear your private AI conversation history.'),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('configure')
+      .setDescription('Set server-wide AI instructions (Manage Server required).')
+      .addStringOption((option) =>
+        option
+          .setName('instructions')
+          .setDescription('Personality, server facts, rules, or other guidance for the AI.')
+          .setRequired(true)
+          .setMaxLength(1800),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('clear-config')
+      .setDescription('Remove server-wide AI instructions (Manage Server required).'),
+  );
+
+export default {
+  data,
+  category: 'AI',
+
+  async execute(interaction, config, client) {
+    await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+
+    if (!interaction.guildId) {
+      return InteractionHelper.safeEditReply(interaction, {
+        content: 'PrestoGPT AI is currently available inside servers, not direct messages.',
+      });
+    }
+
+    const subcommand = interaction.options.getSubcommand();
+
+    if (subcommand === 'chat') {
+      if (!isAiConfigured()) {
+        return InteractionHelper.safeEditReply(interaction, {
+          content: 'PrestoGPT AI is not configured yet. The bot owner needs to add the AI_API_KEY environment variable in Railway.',
+        });
+      }
+
+      try {
+        const prompt = interaction.options.getString('prompt', true);
+        const answer = await askPrestoGPT(client, interaction, prompt);
+        return InteractionHelper.safeEditReply(interaction, { content: answer });
+      } catch (error) {
+        const message = error.code === 'AI_COOLDOWN'
+          ? error.message
+          : error.code === 'AI_PROVIDER_UNAVAILABLE' || error.code === 'AI_PROVIDER_ERROR'
+            ? error.message
+            : 'I could not complete that request. Please try again shortly.';
+        return InteractionHelper.safeEditReply(interaction, { content: message });
+      }
+    }
+
+    if (subcommand === 'reset') {
+      await clearAiConversation(client, interaction.guildId, interaction.user.id);
+      return InteractionHelper.safeEditReply(interaction, {
+        content: 'Your PrestoGPT conversation history has been cleared.',
+      });
+    }
+
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      return InteractionHelper.safeEditReply(interaction, {
+        content: 'You need the **Manage Server** permission to change AI server settings.',
+      });
+    }
+
+    if (subcommand === 'configure') {
+      const instructions = interaction.options.getString('instructions', true).trim();
+      await setAiServerInstructions(client, interaction.guildId, instructions);
+      return InteractionHelper.safeEditReply(interaction, {
+        content: 'Server AI instructions saved. PrestoGPT will use them in future conversations.',
+      });
+    }
+
+    if (subcommand === 'clear-config') {
+      await clearAiServerInstructions(client, interaction.guildId);
+      return InteractionHelper.safeEditReply(interaction, {
+        content: 'Server AI instructions have been cleared.',
+      });
+    }
+  },
+};

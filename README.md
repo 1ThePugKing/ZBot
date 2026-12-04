@@ -284,3 +284,26 @@ TitanBot is released under the MIT License. See [LICENSE](LICENSE) for details.
 Thank you for choosing TitanBot for your Discord server! We're constantly working to improve and add new features based on community feedback.
 
 *Last updated: May 2026*
+
+
+## PrestoGPT AI
+
+The `/ai` command adds private AI chat with per-user, per-server conversation history.
+
+- `/ai chat prompt:` Ask PrestoGPT a question. Replies are private to the user.
+- `/ai reset` Clear your own saved conversation history.
+- `/ai configure instructions:` Set server-wide personality, rules, and reference information (requires Manage Server).
+- `/ai clear-config` Remove the server-wide AI instructions (requires Manage Server).
+
+### Enable AI on Railway
+
+Add these variables in the Railway service's **Variables** tab:
+
+- `AI_API_KEY`: API key for the AI provider.
+- `AI_BASE_URL`: OpenAI-compatible API base URL. Defaults to `https://api.openai.com/v1`.
+- `AI_MODEL`: Model name. Defaults to `gpt-4o-mini`.
+- `AI_MAX_OUTPUT_TOKENS`: Maximum response tokens. Defaults to `700`.
+
+The AI key is read from the runtime environment and is never stored in the repository. Conversation history is stored under each server/user pair in the existing database. If PostgreSQL is unavailable and the bot falls back to memory storage, AI history will be lost when the process restarts. Each user can clear their own history with `/ai reset`.
+
+Server instructions are configured by server managers and apply to AI conversations in that server. Keep instructions free of passwords, API keys, or other secrets.

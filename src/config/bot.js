@@ -473,6 +473,7 @@ export const botConfig = {
     utility: true,
     community: true,
     fun: true,
+    ai: true,
     music: true,
   },
 };
@@ -531,6 +532,7 @@ export const BotConfig = botConfig;
 
 const COMMAND_CATEGORY_FEATURE_MAP = {
   birthday: "birthday",
+  ai: "ai",
   community: "community",
   economy: "economy",
   fun: "fun",
