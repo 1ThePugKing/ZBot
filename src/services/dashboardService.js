@@ -116,6 +116,7 @@ export function registerDashboardRoutes(app, client) {
     if (missingConfig()) return res.status(503).send('Dashboard sign-in is not configured yet. Set DASHBOARD_CLIENT_SECRET and DASHBOARD_REDIRECT_URI in Railway.');
     const state = crypto.randomBytes(24).toString('hex');
     oauthStates.set(state, Date.now() + STATE_TTL);
+    res.setHeader('Set-Cookie', `prestogpt_oauth_state=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${production ? '; Secure' : ''}`);
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -129,7 +130,9 @@ export function registerDashboardRoutes(app, client) {
   app.get('/auth/callback', async (req, res) => {
     const { code, state, error } = req.query;
     const expiresAt = typeof state === 'string' ? oauthStates.get(state) : null;
-    if (error || typeof code !== 'string' || !expiresAt || expiresAt < Date.now()) {
+    const browserState = cookieValue(req, 'prestogpt_oauth_state');
+    res.setHeader('Set-Cookie', 'prestogpt_oauth_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+    if (error || typeof code !== 'string' || !expiresAt || expiresAt < Date.now() || !browserState || browserState !== state) {
       if (typeof state === 'string') oauthStates.delete(state);
       return res.status(400).send('Discord sign-in was cancelled or the login session expired. Please try again.');
     }
