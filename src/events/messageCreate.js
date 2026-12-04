@@ -13,6 +13,7 @@ import { getCommandPrefix, getBotMessage, isBotOwner, isCommandCategoryEnabled, 
 import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abuseProtection.js';
 import { createEmbed } from '../utils/embeds.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
+import { askPrestoGPT, isAiConfigured } from '../services/aiService.js';
 import {
   getCountingGameConfig,
   saveCountingGameConfig,
@@ -34,6 +35,9 @@ export default {
       const autoModProcessed = await inspectMessage(message, client);
       if (autoModProcessed) return;
 
+      const mentionProcessed = await handleBotMention(message, client);
+      if (mentionProcessed) return;
+
       const countingProcessed = await handleCountingGame(message, client);
       if (countingProcessed) {
         return;
@@ -47,6 +51,60 @@ export default {
     }
   }
 };
+
+async function handleBotMention(message, client) {
+  const botId = client.user?.id;
+  if (!botId || !message.mentions.users.has(botId)) return false;
+
+  const prompt = message.content
+    .replace(new RegExp(`<@!?\\${botId}>`, 'g'), '')
+    .trim();
+
+  if (!prompt) {
+    await message.reply({
+      content: "Hey! What's up?",
+      allowedMentions: { repliedUser: false },
+    }).catch((error) => logger.warn('Could not reply to bot mention:', error.message));
+    return true;
+  }
+
+  if (!isAiConfigured()) {
+    await message.reply({
+      content: "I'd love to answer, but my AI isn't configured right now.",
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  try {
+    await message.channel.sendTyping().catch(() => {});
+    const context = {
+      guildId: message.guild.id,
+      guild: message.guild,
+      channel: message.channel,
+      user: message.author,
+      member: message.member,
+    };
+    const answer = await askPrestoGPT(client, context, prompt);
+    await message.reply({
+      content: answer,
+      allowedMentions: { repliedUser: false },
+    });
+  } catch (error) {
+    const reply = error.code === 'AI_COOLDOWN'
+      ? error.message
+      : 'I hit a snag trying to answer that. Give me another try in a moment.';
+    await message.reply({
+      content: reply,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    if (error.code !== 'AI_COOLDOWN') {
+      logger.warn('Error handling bot mention chat:', error.message);
+    }
+  }
+
+  return true;
+}
 
 async function handlePrefixCommand(message, client) {
   try {
