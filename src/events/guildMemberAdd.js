@@ -7,6 +7,7 @@ import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
+import { inspectNewMember } from '../services/autoModService.js';
 
 export default {
   name: Events.GuildMemberAdd,
@@ -15,6 +16,7 @@ export default {
   async execute(member) {
     try {
         const { guild, user } = member;
+        await inspectNewMember(member, member.client).catch(error => logger.warn('Anti-raid check failed:', error));
         
         const config = await getGuildConfig(member.client, guild.id);
         
