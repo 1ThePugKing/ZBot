@@ -6,6 +6,7 @@ import {
   clearAiServerInstructions,
   isAiConfigured,
   setAiServerInstructions,
+  setAiPersonality,
 } from '../../services/aiService.js';
 
 const data = new SlashCommandBuilder()
@@ -44,6 +45,25 @@ const data = new SlashCommandBuilder()
     subcommand
       .setName('clear-config')
       .setDescription('Remove server-wide AI instructions (Manage Server required).'),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('personality')
+      .setDescription('Choose PrestoGPT’s personality for this server (Manage Server required).')
+      .addStringOption((option) =>
+        option
+          .setName('preset')
+          .setDescription('The personality PrestoGPT should use.')
+          .setRequired(true)
+          .addChoices(
+            { name: 'Balanced', value: 'balanced' },
+            { name: 'Friendly', value: 'friendly' },
+            { name: 'Professional', value: 'professional' },
+            { name: 'Witty', value: 'witty' },
+            { name: 'Concise', value: 'concise' },
+            { name: 'Roleplay', value: 'roleplay' },
+          ),
+      ),
   );
 
 export default {
@@ -92,6 +112,22 @@ export default {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return InteractionHelper.safeEditReply(interaction, {
         content: 'You need the **Manage Server** permission to change AI server settings.',
+      });
+    }
+
+    if (subcommand === 'personality') {
+      const personality = interaction.options.getString('preset', true);
+      await setAiPersonality(client, interaction.guildId, personality);
+      const labels = {
+        balanced: 'Balanced',
+        friendly: 'Friendly',
+        professional: 'Professional',
+        witty: 'Witty',
+        concise: 'Concise',
+        roleplay: 'Roleplay',
+      };
+      return InteractionHelper.safeEditReply(interaction, {
+        content: `PrestoGPT’s server personality is now **${labels[personality]}**. New replies will use this style.`,
       });
     }
 
