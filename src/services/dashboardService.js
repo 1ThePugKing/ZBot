@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
 
-const sessions = new Map();
-const oauthStates = new Map();
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
 const STATE_TTL = 10 * 60 * 1000;
 
@@ -81,16 +79,58 @@ function cookieOptions(production) {
   return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL / 1000)}${production ? '; Secure' : ''}`;
 }
 
-function getSession(req, production) {
+function sessionKey(id) {
+  return `temp:dashboard:session:${id}`;
+}
+
+function oauthStateKey(state) {
+  return `temp:dashboard:oauth:${state}`;
+}
+
+function encryptSession(session, secret) {
+  const key = crypto.createHash('sha256').update(secret).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(session), 'utf8'), cipher.final()]);
+  return JSON.stringify({
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64'),
+  });
+}
+
+function decryptSession(payload, secret) {
+  const stored = typeof payload === 'string' ? JSON.parse(payload) : payload;
+  const key = crypto.createHash('sha256').update(secret).digest();
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(stored.iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(stored.tag, 'base64'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(stored.data, 'base64')),
+    decipher.final(),
+  ]);
+  return JSON.parse(decrypted.toString('utf8'));
+}
+
+async function getSession(req, client, clientSecret) {
   const id = cookieValue(req, 'prestogpt_session');
   if (!id) return null;
-  const session = sessions.get(id);
-  if (!session || session.expiresAt < Date.now()) {
-    sessions.delete(id);
+  const key = sessionKey(id);
+  const stored = await client.db.get(key, null);
+  if (!stored) return null;
+
+  try {
+    const session = decryptSession(stored, clientSecret);
+    if (!session || session.expiresAt < Date.now()) {
+      await client.db.delete(key);
+      return null;
+    }
+    session.expiresAt = Date.now() + SESSION_TTL;
+    await client.db.set(key, encryptSession(session, clientSecret), Math.ceil(SESSION_TTL / 1000));
+    return session;
+  } catch (error) {
+    await client.db.delete(key);
     return null;
   }
-  session.expiresAt = Date.now() + SESSION_TTL;
-  return session;
 }
 
 function hasManagePermission(guild) {
@@ -112,10 +152,11 @@ export function registerDashboardRoutes(app, client) {
 
   app.get('/dashboard', (req, res) => res.type('html').send(page));
 
-  app.get('/auth/discord', (req, res) => {
+  app.get('/auth/discord', async (req, res) => {
     if (missingConfig()) return res.status(503).send('Dashboard sign-in is not configured yet. Set DASHBOARD_CLIENT_SECRET and DASHBOARD_REDIRECT_URI in Railway.');
     const state = crypto.randomBytes(24).toString('hex');
-    oauthStates.set(state, Date.now() + STATE_TTL);
+    const stateSaved = await client.db.set(oauthStateKey(state), Date.now() + STATE_TTL, Math.ceil(STATE_TTL / 1000));
+    if (!stateSaved) return res.status(503).send('Dashboard sign-in storage is temporarily unavailable. Please try again.');
     res.setHeader('Set-Cookie', `prestogpt_oauth_state=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${production ? '; Secure' : ''}`);
     const params = new URLSearchParams({
       client_id: clientId,
@@ -129,14 +170,14 @@ export function registerDashboardRoutes(app, client) {
 
   app.get('/auth/callback', async (req, res) => {
     const { code, state, error } = req.query;
-    const expiresAt = typeof state === 'string' ? oauthStates.get(state) : null;
+    const expiresAt = typeof state === 'string' ? await client.db.get(oauthStateKey(state), null) : null;
     const browserState = cookieValue(req, 'prestogpt_oauth_state');
     res.setHeader('Set-Cookie', 'prestogpt_oauth_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
     if (error || typeof code !== 'string' || !expiresAt || expiresAt < Date.now() || !browserState || browserState !== state) {
-      if (typeof state === 'string') oauthStates.delete(state);
+      if (typeof state === 'string') await client.db.delete(oauthStateKey(state));
       return res.status(400).send('Discord sign-in was cancelled or the login session expired. Please try again.');
     }
-    oauthStates.delete(state);
+    await client.db.delete(oauthStateKey(state));
     try {
       const tokenResponse = await fetch('https://discord.com/api/v10/oauth2/token', {
         method: 'POST',
@@ -163,12 +204,17 @@ export function registerDashboardRoutes(app, client) {
       const userGuilds = await guildResponse.json();
       const eligibleGuilds = userGuilds.filter(hasManagePermission);
       const sessionId = crypto.randomBytes(32).toString('hex');
-      sessions.set(sessionId, {
+      const session = {
         user: { id: user.id, username: user.global_name || user.username, avatar: user.avatar },
         accessToken: token.access_token,
         guilds: eligibleGuilds.map(guild => guild.id),
         expiresAt: Date.now() + SESSION_TTL,
-      });
+      };
+      await client.db.set(
+        sessionKey(sessionId),
+        encryptSession(session, clientSecret),
+        Math.ceil(SESSION_TTL / 1000),
+      );
       res.setHeader('Set-Cookie', `prestogpt_session=${sessionId}; ${cookieOptions(production)}`);
       res.redirect('/dashboard');
     } catch (err) {
@@ -177,7 +223,7 @@ export function registerDashboardRoutes(app, client) {
   });
 
   app.get('/api/dashboard/me', async (req, res) => {
-    const session = getSession(req, production);
+    const session = await getSession(req, client, clientSecret);
     if (!session) return res.status(401).json({ error: 'Sign in required' });
     const botGuildIds = new Set(client.guilds.cache.keys());
     const guildIds = session.guilds.filter(id => botGuildIds.has(id));
@@ -185,7 +231,8 @@ export function registerDashboardRoutes(app, client) {
       headers: { Authorization: `Bearer ${session.accessToken}` },
     });
     if (!userGuilds.ok) {
-      sessions.forEach((value, key) => { if (value === session) sessions.delete(key); });
+      const sessionId = cookieValue(req, 'prestogpt_session');
+      if (sessionId) await client.db.delete(sessionKey(sessionId));
       res.setHeader('Set-Cookie', 'prestogpt_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
       return res.status(401).json({ error: 'Discord session expired' });
     }
@@ -198,17 +245,11 @@ export function registerDashboardRoutes(app, client) {
     res.json({ user: session.user, servers });
   });
 
-  app.post('/api/dashboard/logout', (req, res) => {
+  app.post('/api/dashboard/logout', async (req, res) => {
     const id = cookieValue(req, 'prestogpt_session');
-    if (id) sessions.delete(id);
+    if (id) await client.db.delete(sessionKey(id));
     res.setHeader('Set-Cookie', 'prestogpt_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
     res.status(204).end();
   });
 
-  const cleanup = setInterval(() => {
-    const now = Date.now();
-    sessions.forEach((session, id) => { if (session.expiresAt < now) sessions.delete(id); });
-    oauthStates.forEach((expiresAt, state) => { if (expiresAt < now) oauthStates.delete(state); });
-  }, 15 * 60 * 1000);
-  cleanup.unref?.();
 }
