@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { getAutoModConfig, updateAutoModConfig } from './autoModService.js';
+
+const STATE_TTL = 10 * 60 * 1000;
+const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
 import { getAiKnowledge, addAiKnowledge, removeAiKnowledge, setAiPersonality } from './aiService.js';
 
 const page = `<!doctype html>
