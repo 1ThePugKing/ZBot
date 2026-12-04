@@ -43,7 +43,7 @@ else{root.innerHTML=heading(titles[activePage]||'Module','This module has its ow
 }catch(e){root.innerHTML='<div class="panel"><h2>Could not load this page</h2><p>'+escapeHtml(e.message)+'</p></div>'}}
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('back').onclick=()=>show('serverListView');$('logout').onclick=async()=>{await fetch('/api/dashboard/logout',{method:'POST',credentials:'same-origin'});location.reload()};load();
-</script></body></html>\`;
+</script></body></html>`;
 
 function cookieValue(req, name) {
   const raw = req.headers.cookie || '';
