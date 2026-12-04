@@ -1,5 +1,6 @@
 import { Events } from 'discord.js';
 import { logger } from '../utils/logger.js';
+import { inspectMessage } from '../services/autoModService.js';
 import { getLevelingConfig, getUserLevelData } from '../services/leveling/leveling.js';
 import { addXp } from '../services/leveling/xpSystem.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
@@ -29,6 +30,9 @@ export default {
       if (message.author.bot || !message.guild) return;
 
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
+
+      const autoModProcessed = await inspectMessage(message, client);
+      if (autoModProcessed) return;
 
       const countingProcessed = await handleCountingGame(message, client);
       if (countingProcessed) {
