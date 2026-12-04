@@ -11,6 +11,10 @@ import {
   getAiMemories,
   forgetAiMemory,
   clearAiMemories,
+  addAiKnowledge,
+  getAiKnowledge,
+  removeAiKnowledge,
+  clearAiKnowledge,
 } from '../../services/aiService.js';
 
 const data = new SlashCommandBuilder()
@@ -84,6 +88,54 @@ const data = new SlashCommandBuilder()
     subcommand
       .setName('clear-memory')
       .setDescription('Delete all of your saved PrestoGPT memories.'),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('knowledge-add')
+      .setDescription('Add information to this server’s AI knowledge base (Manage Server required).')
+      .addStringOption((option) =>
+        option
+          .setName('title')
+          .setDescription('A short label, such as Server Rules or Staff Team.')
+          .setRequired(true)
+          .setMaxLength(80),
+      )
+      .addStringOption((option) =>
+        option
+          .setName('content')
+          .setDescription('The information PrestoGPT should know.')
+          .setRequired(true)
+          .setMaxLength(900),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('knowledge-list')
+      .setDescription('View this server’s saved AI knowledge (Manage Server required).'),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('knowledge-remove')
+      .setDescription('Remove an entry from this server’s AI knowledge base (Manage Server required).')
+      .addIntegerOption((option) =>
+        option
+          .setName('number')
+          .setDescription('The entry number shown by /ai knowledge-list.')
+          .setRequired(true)
+          .setMinValue(1)
+          .setMaxValue(40),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('knowledge-clear')
+      .setDescription('Clear this server’s entire AI knowledge base (Manage Server required).')
+      .addBooleanOption((option) =>
+        option
+          .setName('confirm')
+          .setDescription('Confirm that you want to delete every knowledge entry.')
+          .setRequired(true),
+      ),
   )
   .addSubcommand((subcommand) =>
     subcommand
@@ -194,6 +246,69 @@ export default {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return InteractionHelper.safeEditReply(interaction, {
         content: 'You need the **Manage Server** permission to change AI server settings.',
+      });
+    }
+
+    if (subcommand === 'knowledge-add') {
+      const title = interaction.options.getString('title', true);
+      const content = interaction.options.getString('content', true);
+      const result = await addAiKnowledge(client, interaction.guildId, title, content);
+      if (result.reason === 'duplicate') {
+        return InteractionHelper.safeEditReply(interaction, {
+          content: 'An entry with that title already exists. Remove the old entry first, or choose a different title.',
+        });
+      }
+      if (result.reason === 'limit') {
+        return InteractionHelper.safeEditReply(interaction, {
+          content: 'This server’s knowledge base is full (40 entries). Remove an old entry with /ai knowledge-remove before adding another.',
+        });
+      }
+      return InteractionHelper.safeEditReply(interaction, {
+        content: `Added **${result.entries[result.entries.length - 1].title}** to the server knowledge base. (${result.entries.length}/40)`,
+      });
+    }
+
+    if (subcommand === 'knowledge-list') {
+      const entries = await getAiKnowledge(client, interaction.guildId);
+      if (!entries.length) {
+        return InteractionHelper.safeEditReply(interaction, {
+          content: 'This server’s knowledge base is empty. Use /ai knowledge-add to teach PrestoGPT something.',
+        });
+      }
+      const lines = entries.map((entry, index) => `**${index + 1}. ${entry.title}**\n${entry.content}`);
+      let content = '';
+      for (const line of lines) {
+        if (content.length + line.length + 2 > 1750) {
+          content += '\n…Some entries were omitted. Use /ai knowledge-remove with an entry number to manage the list.';
+          break;
+        }
+        content += `${content ? '\n\n' : ''}${line}`;
+      }
+      return InteractionHelper.safeEditReply(interaction, {
+        content: `**Server Knowledge (${entries.length}/40)**\n${content}`,
+      });
+    }
+
+    if (subcommand === 'knowledge-remove') {
+      const number = interaction.options.getInteger('number', true);
+      const result = await removeAiKnowledge(client, interaction.guildId, number);
+      return InteractionHelper.safeEditReply(interaction, {
+        content: result.removed
+          ? `Removed **${result.removedEntry.title}** from the server knowledge base.`
+          : `Knowledge entry #${number} does not exist. Use /ai knowledge-list to see the current entries.`,
+      });
+    }
+
+    if (subcommand === 'knowledge-clear') {
+      const confirmed = interaction.options.getBoolean('confirm', true);
+      if (!confirmed) {
+        return InteractionHelper.safeEditReply(interaction, {
+          content: 'Nothing was deleted. Run /ai knowledge-clear again with confirm set to True if you really want to clear it.',
+        });
+      }
+      const count = await clearAiKnowledge(client, interaction.guildId);
+      return InteractionHelper.safeEditReply(interaction, {
+        content: `The server knowledge base has been cleared. Deleted ${count} entr${count === 1 ? 'y' : 'ies'}.`,
       });
     }
 
