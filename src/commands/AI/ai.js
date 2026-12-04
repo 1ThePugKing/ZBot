@@ -165,8 +165,9 @@ export default {
 
     if (subcommand === 'memories') {
       const memories = await getAiMemories(client, interaction.guildId, interaction.user.id);
+      const fullList = memories.map((memory, index) => `**${index + 1}.** ${memory}`).join('\n');
       const content = memories.length
-        ? memories.map((memory, index) => `**${index + 1}.** ${memory}`).join('\n')
+        ? (fullList.length > 1750 ? `${fullList.slice(0, 1747)}…` : fullList)
         : 'You have no saved memories yet. Use /ai remember to save something.';
       return InteractionHelper.safeEditReply(interaction, {
         content: `**Your private PrestoGPT memories**\n${content}`,
