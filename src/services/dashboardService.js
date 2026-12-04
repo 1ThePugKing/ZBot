@@ -3,7 +3,7 @@ import express from 'express';
 import { getAutoModConfig, updateAutoModConfig } from './autoModService.js';
 import { getAiKnowledge, addAiKnowledge, removeAiKnowledge, setAiPersonality } from './aiService.js';
 
-const page = \`<!doctype html>
+const page = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrestoGPT Dashboard</title>
 <style>
 :root{color-scheme:dark;--bg:#090d16;--panel:#111b2b;--panel2:#0c1422;--line:#22314a;--muted:#9aabc4;--blue:#5795ff;--white:#edf3ff;--green:#48c78e}
