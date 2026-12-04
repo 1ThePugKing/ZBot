@@ -152,10 +152,11 @@ export function registerDashboardRoutes(app, client) {
 
   app.get('/dashboard', (req, res) => res.type('html').send(page));
 
-  app.get('/auth/discord', (req, res) => {
+  app.get('/auth/discord', async (req, res) => {
     if (missingConfig()) return res.status(503).send('Dashboard sign-in is not configured yet. Set DASHBOARD_CLIENT_SECRET and DASHBOARD_REDIRECT_URI in Railway.');
     const state = crypto.randomBytes(24).toString('hex');
-    client.db.set(oauthStateKey(state), Date.now() + STATE_TTL, Math.ceil(STATE_TTL / 1000)).catch(() => {});
+    const stateSaved = await client.db.set(oauthStateKey(state), Date.now() + STATE_TTL, Math.ceil(STATE_TTL / 1000));
+    if (!stateSaved) return res.status(503).send('Dashboard sign-in storage is temporarily unavailable. Please try again.');
     res.setHeader('Set-Cookie', `prestogpt_oauth_state=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${production ? '; Secure' : ''}`);
     const params = new URLSearchParams({
       client_id: clientId,
