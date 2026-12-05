@@ -39,7 +39,8 @@ export default {
     }
 
     try {
-      const joined = await joinVoiceAi(client, interaction.member);
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+      const joined = await joinVoiceAi(client, member);
       await interaction.reply({
         content: "I'm in **" + joined.channel.name + "**. I can hear speech and respond out loud. Everyone in the channel should know that voice chat is active. I don't save audio recordings.",
         flags: MessageFlags.Ephemeral,
