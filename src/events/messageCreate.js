@@ -72,6 +72,14 @@ async function handleDirectMessage(message, client) {
     await message.reply("Fresh page. I've cleared our DM conversation history.").catch(() => {});
     return;
   }
+  if (/^!forget$/i.test(content)) {
+    await Promise.all([
+      client.db.delete(`guild:dm:ai:conversation:${message.author.id}`),
+      client.db.delete(`guild:dm:ai:memory:${message.author.id}`),
+    ]);
+    await message.reply("I've cleared our DM history and the private memories saved from our DMs.").catch(() => {});
+    return;
+  }
 
   const attachments = [...message.attachments.values()]
     .filter((item) => item.contentType?.startsWith('image/'))
