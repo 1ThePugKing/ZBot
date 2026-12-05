@@ -61,11 +61,6 @@ export default {
 
 async function handleDirectMessage(message, client) {
   if (!message.channel?.isDMBased?.() || message.author.bot || !message.content?.trim() && !message.attachments.size) return;
-  if (!isAiConfigured()) {
-    await message.reply("I'm not connected to my AI provider right now. Try again later.").catch(() => {});
-    return;
-  }
-
   const content = message.content.trim();
   if (/^(?:!reset|reset conversation|forget this conversation)$/i.test(content)) {
     await client.db.delete(`guild:dm:ai:conversation:${message.author.id}`);
@@ -79,6 +74,11 @@ async function handleDirectMessage(message, client) {
       client.db.delete(`user:${message.author.id}:ai:evolution`),
     ]);
     await message.reply("I've cleared our DM history and the private memories saved from our DMs.").catch(() => {});
+    return;
+  }
+
+  if (!isAiConfigured()) {
+    await message.reply("I'm not connected to my AI provider right now. Try again later.").catch(() => {});
     return;
   }
 
