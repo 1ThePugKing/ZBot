@@ -112,12 +112,14 @@ function wavToDiscordPcm(wav) {
   let channels = 0;
   let sampleRate = 0;
   let bitsPerSample = 0;
+  let audioFormat = 0;
   let dataOffset = -1;
   let dataLength = 0;
   while (offset + 8 <= wav.length) {
     const chunk = wav.toString('ascii', offset, offset + 4);
     const size = wav.readUInt32LE(offset + 4);
     if (chunk === 'fmt ') {
+      audioFormat = wav.readUInt16LE(offset + 8);
       channels = wav.readUInt16LE(offset + 10);
       sampleRate = wav.readUInt32LE(offset + 12);
       bitsPerSample = wav.readUInt16LE(offset + 22);
@@ -128,10 +130,11 @@ function wavToDiscordPcm(wav) {
     }
     offset += 8 + size + (size % 2);
   }
-  if (dataOffset < 0 || !channels || !sampleRate || bitsPerSample !== 16) {
+  if (dataOffset < 0 || !channels || !sampleRate || bitsPerSample !== 16 || audioFormat !== 1) {
     throw new Error('The speech provider returned an unsupported WAV encoding.');
   }
   const frameCount = Math.floor(dataLength / (channels * 2));
+  if (frameCount < 1) throw new Error('The speech provider returned an empty WAV file.');
   const source = [];
   for (let i = 0; i < frameCount; i += 1) {
     const frame = [];
