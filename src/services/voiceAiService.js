@@ -65,7 +65,7 @@ async function synthesize(text, apiKey, baseUrl) {
     body: JSON.stringify({
       model: TTS_MODEL,
       voice: TTS_VOICE,
-      input: String(text).slice(0, 700),
+      input: String(text).slice(0, 190),
       response_format: 'wav',
     }),
     signal: AbortSignal.timeout(45000),
@@ -161,23 +161,33 @@ function wavToDiscordPcm(wav) {
 
 async function enqueueSpeech(session, text, apiKey, baseUrl) {
   session.queue = session.queue.then(async () => {
-    if (session.closed) return;
-    const audio = await synthesize(text, apiKey, baseUrl);
-    if (session.closed) return;
-    const pcm = wavToDiscordPcm(audio);
-    const resource = createAudioResource(Readable.from([pcm]), { inputType: StreamType.Raw, inlineVolume: false });
-    const playbackFinished = new Promise((resolve) => {
-      const done = (status) => {
-        if (status === AudioPlayerStatus.Idle) {
-          session.player.off('stateChange', onState);
-          resolve();
-        }
-      };
-      const onState = (_oldState, newState) => done(newState.status);
-      session.player.on('stateChange', onState);
-    });
-    session.player.play(resource);
-    await playbackFinished;
+    let remaining = String(text || '').trim();
+    while (remaining && !session.closed) {
+      let splitAt = Math.min(190, remaining.length);
+      if (splitAt < remaining.length) {
+        const boundary = remaining.lastIndexOf(' ', splitAt);
+        if (boundary > 80) splitAt = boundary;
+      }
+      const segment = remaining.slice(0, splitAt).trim();
+      remaining = remaining.slice(splitAt).trim();
+      if (!segment) continue;
+      const audio = await synthesize(segment, apiKey, baseUrl);
+      if (session.closed) return;
+      const pcm = wavToDiscordPcm(audio);
+      const resource = createAudioResource(Readable.from([pcm]), { inputType: StreamType.Raw, inlineVolume: false });
+      const playbackFinished = new Promise((resolve) => {
+        const done = (status) => {
+          if (status === AudioPlayerStatus.Idle) {
+            session.player.off('stateChange', onState);
+            resolve();
+          }
+        };
+        const onState = (_oldState, newState) => done(newState.status);
+        session.player.on('stateChange', onState);
+      });
+      session.player.play(resource);
+      await playbackFinished;
+    }
   }).catch((error) => logger.warn('PrestoGPT voice output failed:', error.message));
   return session.queue;
 }
