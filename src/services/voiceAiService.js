@@ -168,7 +168,10 @@ export async function joinVoiceAi(client, member) {
   const channel = member.voice?.channel;
   if (!channel || !channel.isVoiceBased()) throw new Error('Join a voice channel first.');
   const existing = sessions.get(channel.guild.id);
-  if (existing) return existing.channel.id === channel.id ? existing : stopVoiceAi(channel.guild.id);
+  if (existing) {
+    if (existing.channel.id === channel.id) return existing;
+    await stopVoiceAi(channel.guild.id);
+  }
 
   const permissions = channel.permissionsFor(channel.guild.members.me);
   if (!permissions?.has(['Connect', 'Speak', 'ViewChannel'])) {
