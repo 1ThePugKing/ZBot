@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { extractGifDirective, searchGif } from '../../services/gifService.js';
 import {
   askPrestoGPT,
   clearAiConversation,
@@ -30,6 +31,12 @@ const data = new SlashCommandBuilder()
           .setDescription('What would you like to ask?')
           .setRequired(true)
           .setMaxLength(1800),
+      )
+      .addAttachmentOption((option) =>
+        option
+          .setName('image')
+          .setDescription('Optional image or GIF to show PrestoGPT.')
+          .setRequired(false),
       ),
   )
   .addSubcommand((subcommand) =>
@@ -182,8 +189,15 @@ export default {
 
       try {
         const prompt = interaction.options.getString('prompt', true);
-        const answer = await askPrestoGPT(client, interaction, prompt);
-        return InteractionHelper.safeEditReply(interaction, { content: answer });
+        const image = interaction.options.getAttachment('image');
+        const answer = await askPrestoGPT(client, interaction, prompt, image ? [image] : []);
+        const { text: replyText, query: gifQuery } = extractGifDirective(answer);
+        let gif = null;
+        if (gifQuery) gif = await searchGif(gifQuery).catch(() => null);
+        return InteractionHelper.safeEditReply(interaction, {
+          content: replyText || (gif ? "Here's one." : 'PrestoGPT has no text response.'),
+          embeds: gif ? [{ image: { url: gif.url }, footer: { text: 'Powered by GIPHY' } }] : [],
+        });
       } catch (error) {
         const message = error.code === 'AI_COOLDOWN'
           ? error.message

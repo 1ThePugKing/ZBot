@@ -14,6 +14,7 @@ import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abusePr
 import { createEmbed } from '../utils/embeds.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
 import { askPrestoGPT, isAiConfigured } from '../services/aiService.js';
+import { extractGifDirective, searchGif } from '../services/gifService.js';
 import {
   getCountingGameConfig,
   saveCountingGameConfig,
@@ -59,8 +60,16 @@ async function handleBotMention(message, client) {
   const prompt = message.content
     .replace(new RegExp(`<@!?${botId}>`, 'g'), '')
     .trim();
+  const visualAttachments = [
+    ...message.attachments.values(),
+    ...message.embeds.flatMap((embed) => [embed.image, embed.thumbnail].filter(Boolean).map((image) => ({
+      url: image.url,
+      contentType: 'image/png',
+      size: 0,
+    }))),
+  ].filter((item) => item && typeof item.url === 'string');
 
-  if (!prompt) {
+  if (!prompt && !visualAttachments.length) {
     await message.reply({
       content: "Hey! What's up?",
       allowedMentions: { repliedUser: false },
@@ -85,9 +94,25 @@ async function handleBotMention(message, client) {
       user: message.author,
       member: message.member,
     };
-    const answer = await askPrestoGPT(client, context, prompt);
+    const visualPrompt = prompt || 'Please describe the image or GIF I attached.';
+    const answer = await askPrestoGPT(client, context, visualPrompt, visualAttachments);
+    const { text: replyText, query: gifQuery } = extractGifDirective(answer);
+    let gif = null;
+
+    if (gifQuery) {
+      try {
+        gif = await searchGif(gifQuery);
+      } catch (error) {
+        logger.warn('Could not search GIPHY for PrestoGPT reply:', error.message);
+      }
+    }
+
     await message.reply({
-      content: answer,
+      content: replyText || (gif ? "Here's one." : "I couldn't put together a reply just now."),
+      embeds: gif ? [{
+        image: { url: gif.url },
+        footer: { text: 'Powered by GIPHY' },
+      }] : [],
       allowedMentions: { repliedUser: false },
     });
   } catch (error) {
