@@ -166,8 +166,7 @@ async function enqueueSpeech(session, text, apiKey, baseUrl) {
     if (session.closed) return;
     const pcm = wavToDiscordPcm(audio);
     const resource = createAudioResource(Readable.from([pcm]), { inputType: StreamType.Raw, inlineVolume: false });
-    session.player.play(resource);
-    await new Promise((resolve) => {
+    const playbackFinished = new Promise((resolve) => {
       const done = (status) => {
         if (status === AudioPlayerStatus.Idle) {
           session.player.off('stateChange', onState);
@@ -177,6 +176,8 @@ async function enqueueSpeech(session, text, apiKey, baseUrl) {
       const onState = (_oldState, newState) => done(newState.status);
       session.player.on('stateChange', onState);
     });
+    session.player.play(resource);
+    await playbackFinished;
   }).catch((error) => logger.warn('PrestoGPT voice output failed:', error.message));
   return session.queue;
 }
@@ -241,7 +242,12 @@ export async function joinVoiceAi(client, member) {
     selfDeaf: false,
     selfMute: false,
   });
-  await entersState(connection, VoiceConnectionStatus.Ready, 20000);
+  try {
+    await entersState(connection, VoiceConnectionStatus.Ready, 20000);
+  } catch (error) {
+    connection.destroy();
+    throw error;
+  }
   const player = createAudioPlayer();
   connection.subscribe(player);
   player.on('error', (error) => logger.warn('PrestoGPT voice player error:', error.message));
