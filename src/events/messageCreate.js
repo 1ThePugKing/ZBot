@@ -58,7 +58,7 @@ async function handleBotMention(message, client) {
   if (!botId || !message.mentions.users.has(botId)) return false;
 
   const prompt = message.content
-    .replace(new RegExp(`<@!?\${botId}>`, 'g'), '')
+    .replace(new RegExp(`<@!?${botId}>`, 'g'), '')
     .trim();
   const visualAttachments = [
     ...message.attachments.values(),
