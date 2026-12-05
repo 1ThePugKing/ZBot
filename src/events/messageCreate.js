@@ -14,7 +14,7 @@ import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abusePr
 import { createEmbed } from '../utils/embeds.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
 import { askPrestoGPT, isAiConfigured } from '../services/aiService.js';
-import { extractGifDirective, searchGif } from '../services/gifService.js';
+import { extractGifDirective, searchGif, createSavedGifAttachment } from '../services/gifService.js';
 import {
   getCountingGameConfig,
   saveCountingGameConfig,
@@ -101,7 +101,7 @@ async function handleBotMention(message, client) {
 
     if (gifQuery) {
       try {
-        gif = await searchGif(gifQuery);
+        gif = await searchGif(gifQuery, client, message.guild.id);
       } catch (error) {
         logger.warn('Could not search GIPHY for PrestoGPT reply:', error.message);
       }
@@ -109,10 +109,11 @@ async function handleBotMention(message, client) {
 
     await message.reply({
       content: replyText || (gif ? "Here's one." : "I couldn't put together a reply just now."),
-      embeds: gif ? [{
+      embeds: gif?.url ? [{
         image: { url: gif.url },
-        footer: { text: 'Powered by GIPHY' },
+        footer: { text: gif.source === 'custom' ? 'From PrestoGPT’s saved GIFs' : 'Powered by GIPHY' },
       }] : [],
+      files: gif?.data ? [createSavedGifAttachment(gif)] : [],
       allowedMentions: { repliedUser: false },
     });
   } catch (error) {
