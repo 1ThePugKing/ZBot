@@ -29,7 +29,8 @@ export default {
 
     if (action === 'leave') {
       if (!session) return interaction.reply({ content: 'I am not in a voice channel right now.', flags: MessageFlags.Ephemeral });
-      const inSameChannel = interaction.member?.voice?.channelId === session.channel.id;
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+      const inSameChannel = member.voice?.channelId === session.channel.id;
       const canManage = interaction.memberPermissions?.has('ManageGuild');
       if (!inSameChannel && !canManage) {
         return interaction.reply({ content: 'Join my voice channel or have Manage Server permission to ask me to leave.', flags: MessageFlags.Ephemeral });
@@ -38,18 +39,18 @@ export default {
       return interaction.reply({ content: 'I have left the voice channel.', flags: MessageFlags.Ephemeral });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const member = await interaction.guild.members.fetch(interaction.user.id);
       const joined = await joinVoiceAi(client, member);
-      await interaction.reply({
+      await interaction.editReply({
         content: "I'm in **" + joined.channel.name + "**. I can hear speech and respond out loud. Everyone in the channel should know that voice chat is active. I don't save audio recordings.",
-        flags: MessageFlags.Ephemeral,
       });
       if (joined.channel.isTextBased()) {
         await joined.channel.send('PrestoGPT is now in this voice channel and listening for conversation. Voice audio is processed to generate replies; audio recordings are not saved. Use `/voice leave` to end the session.').catch(() => {});
       }
     } catch (error) {
-      await interaction.reply({ content: error.message || 'I could not join that voice channel.', flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.editReply({ content: error.message || 'I could not join that voice channel.' }).catch(() => {});
     }
   },
 };
