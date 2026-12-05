@@ -104,12 +104,64 @@ async function captureSpeech(session, userId) {
   return Buffer.concat(chunks, totalBytes);
 }
 
+function wavToDiscordPcm(wav) {
+  if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new Error('The speech provider returned an unsupported audio format.');
+  }
+  let offset = 12;
+  let channels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataLength = 0;
+  while (offset + 8 <= wav.length) {
+    const chunk = wav.toString('ascii', offset, offset + 4);
+    const size = wav.readUInt32LE(offset + 4);
+    if (chunk === 'fmt ') {
+      channels = wav.readUInt16LE(offset + 10);
+      sampleRate = wav.readUInt32LE(offset + 12);
+      bitsPerSample = wav.readUInt16LE(offset + 22);
+    } else if (chunk === 'data') {
+      dataOffset = offset + 8;
+      dataLength = size;
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+  if (dataOffset < 0 || !channels || !sampleRate || bitsPerSample !== 16) {
+    throw new Error('The speech provider returned an unsupported WAV encoding.');
+  }
+  const frameCount = Math.floor(dataLength / (channels * 2));
+  const source = [];
+  for (let i = 0; i < frameCount; i += 1) {
+    const frame = [];
+    for (let channel = 0; channel < channels; channel += 1) {
+      frame.push(wav.readInt16LE(dataOffset + (i * channels + channel) * 2));
+    }
+    source.push(frame);
+  }
+  const outputFrames = Math.max(1, Math.floor(frameCount * 48000 / sampleRate));
+  const output = Buffer.alloc(outputFrames * 4);
+  for (let i = 0; i < outputFrames; i += 1) {
+    const position = i * sampleRate / 48000;
+    const leftIndex = Math.min(frameCount - 1, Math.floor(position));
+    const rightIndex = Math.min(frameCount - 1, leftIndex + 1);
+    const mix = position - leftIndex;
+    const left = Math.round(source[leftIndex][0] * (1 - mix) + source[rightIndex][0] * mix);
+    const rightSource = channels > 1 ? 1 : 0;
+    const right = Math.round(source[leftIndex][rightSource] * (1 - mix) + source[rightIndex][rightSource] * mix);
+    output.writeInt16LE(left, i * 4);
+    output.writeInt16LE(right, i * 4 + 2);
+  }
+  return output;
+}
+
 async function enqueueSpeech(session, text, apiKey, baseUrl) {
   session.queue = session.queue.then(async () => {
     if (session.closed) return;
     const audio = await synthesize(text, apiKey, baseUrl);
     if (session.closed) return;
-    const pcm = audio.length > 44 && audio.toString('ascii', 0, 4) === 'RIFF' ? audio.subarray(44) : audio;
+    const pcm = wavToDiscordPcm(audio);
     const resource = createAudioResource(Readable.from([pcm]), { inputType: StreamType.Raw, inlineVolume: false });
     session.player.play(resource);
     await new Promise((resolve) => {
