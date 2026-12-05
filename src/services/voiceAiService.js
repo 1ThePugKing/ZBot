@@ -6,6 +6,7 @@ import {
   entersState,
   joinVoiceChannel,
   VoiceConnectionStatus,
+  StreamType,
 } from '@discordjs/voice';
 import { Readable } from 'node:stream';
 import OpusScript from 'opusscript';
@@ -108,7 +109,8 @@ async function enqueueSpeech(session, text, apiKey, baseUrl) {
     if (session.closed) return;
     const audio = await synthesize(text, apiKey, baseUrl);
     if (session.closed) return;
-    const resource = createAudioResource(Readable.from([audio]), { inlineVolume: false });
+    const pcm = audio.length > 44 && audio.toString('ascii', 0, 4) === 'RIFF' ? audio.subarray(44) : audio;
+    const resource = createAudioResource(Readable.from([pcm]), { inputType: StreamType.Raw, inlineVolume: false });
     session.player.play(resource);
     await new Promise((resolve) => {
       const done = (status) => {
@@ -125,7 +127,7 @@ async function enqueueSpeech(session, text, apiKey, baseUrl) {
 }
 
 async function handleSpeaker(session, userId) {
-  if (session.closed || session.activeUsers.has(userId) || userId === session.guild.client.user.id) return;
+  if (session.closed || session.player.state.status !== AudioPlayerStatus.Idle || session.activeUsers.has(userId) || userId === session.guild.client.user.id) return;
   session.activeUsers.add(userId);
   try {
     const member = await session.guild.members.fetch(userId).catch(() => null);
@@ -187,6 +189,7 @@ export async function joinVoiceAi(client, member) {
   await entersState(connection, VoiceConnectionStatus.Ready, 20000);
   const player = createAudioPlayer();
   connection.subscribe(player);
+  player.on('error', (error) => logger.warn('PrestoGPT voice player error:', error.message));
   const session = {
     client,
     guild: channel.guild,
