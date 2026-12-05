@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { extractGifDirective, searchGif } from '../../services/gifService.js';
+import { extractGifDirective, searchGif, createSavedGifAttachment } from '../../services/gifService.js';
 import {
   askPrestoGPT,
   clearAiConversation,
@@ -193,10 +193,10 @@ export default {
         const answer = await askPrestoGPT(client, interaction, prompt, image ? [image] : []);
         const { text: replyText, query: gifQuery } = extractGifDirective(answer);
         let gif = null;
-        if (gifQuery) gif = await searchGif(gifQuery).catch(() => null);
+        if (gifQuery) gif = await searchGif(gifQuery, client, interaction.guildId).catch(() => null);
         return InteractionHelper.safeEditReply(interaction, {
           content: replyText || (gif ? "Here's one." : 'PrestoGPT has no text response.'),
-          embeds: gif ? [{ image: { url: gif.url }, footer: { text: 'Powered by GIPHY' } }] : [],
+          embeds: gif?.url ? [{ image: { url: gif.url }, footer: { text: gif.source === 'custom' ? 'From PrestoGPT’s saved GIFs' : 'Powered by GIPHY' } }] : [],\n          files: gif?.data ? [createSavedGifAttachment(gif)] : [],
         });
       } catch (error) {
         const message = error.code === 'AI_COOLDOWN'
