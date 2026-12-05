@@ -245,7 +245,7 @@ export async function askPrestoGPT(client, interaction, prompt, attachments = []
       const type = String(item.contentType || '').toLowerCase();
       const url = item.url.toLowerCase();
       return ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(type)
-        || /\\.(png|jpe?g|webp|gif)(?:\\?|$)/i.test(url);
+        || /\.(png|jpe?g|webp|gif)(?:\?|$)/i.test(url);
     })
     .slice(0, 3)
     .map((item) => item.url);
