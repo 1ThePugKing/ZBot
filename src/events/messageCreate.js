@@ -76,6 +76,7 @@ async function handleDirectMessage(message, client) {
     await Promise.all([
       client.db.delete(`guild:dm:ai:conversation:${message.author.id}`),
       client.db.delete(`guild:dm:ai:memory:${message.author.id}`),
+      client.db.delete(`user:${message.author.id}:ai:evolution`),
     ]);
     await message.reply("I've cleared our DM history and the private memories saved from our DMs.").catch(() => {});
     return;
