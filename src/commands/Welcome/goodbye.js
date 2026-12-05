@@ -31,7 +31,11 @@ export default {
                 .addBooleanOption(option =>
                     option.setName('ping')
                         .setDescription('Whether to ping the user in the goodbye message')
-                        .setRequired(false))),
+                        .setRequired(false)))
+        .addSubcommand(subcommand =>
+            subcommand.setName('disable').setDescription('Disable goodbye messages'))
+        .addSubcommand(subcommand =>
+            subcommand.setName('test').setDescription('Send a test goodbye message')),
 
     async execute(interaction) {
         const deferSuccess = await InteractionHelper.safeDefer(interaction);
@@ -51,6 +55,46 @@ export default {
         }
 
         const subcommand = options.getSubcommand();
+
+        if (subcommand === 'disable') {
+            await updateWelcomeConfig(client, guild.id, { goodbyeEnabled: false });
+            return await InteractionHelper.safeEditReply(interaction, {
+                content: 'Goodbye messages have been disabled for this server.'
+            });
+        }
+
+        if (subcommand === 'test') {
+            const config = await getWelcomeConfig(client, guild.id);
+            if (!config?.goodbyeChannelId) {
+                return await InteractionHelper.safeEditReply(interaction, {
+                    content: 'Set a goodbye channel first with /goodbye setup.'
+                });
+            }
+            const channel = await guild.channels.fetch(config.goodbyeChannelId).catch(() => null);
+            if (!channel?.isTextBased?.()) {
+                return await InteractionHelper.safeEditReply(interaction, {
+                    content: 'The configured goodbye channel could not be found. Run /goodbye setup again.'
+                });
+            }
+            const preview = formatWelcomeMessage(
+                config.leaveMessage || '{user.tag} has left the server.',
+                { user: interaction.user, guild }
+            );
+            const embed = new EmbedBuilder()
+                .setColor(config.leaveEmbed?.color || getColor('error'))
+                .setTitle(formatWelcomeMessage(config.leaveEmbed?.title || 'Goodbye', { user: interaction.user, guild }))
+                .setDescription(preview)
+                .setThumbnail(interaction.user.displayAvatarURL())
+                .setTimestamp();
+            const image = typeof config.leaveEmbed?.image === 'string'
+                ? config.leaveEmbed.image
+                : config.leaveEmbed?.image?.url;
+            if (image) embed.setImage(image);
+            await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+            return await InteractionHelper.safeEditReply(interaction, {
+                content: 'Test goodbye message sent to ' + channel + '.'
+            });
+        }
 
         if (subcommand === 'setup') {
             const channel = options.getChannel('channel');
