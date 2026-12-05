@@ -31,7 +31,11 @@ export default {
                 .addBooleanOption(option =>
                     option.setName('ping')
                         .setDescription('Whether to ping the user in the welcome message')
-                        .setRequired(false))),
+                        .setRequired(false)))
+        .addSubcommand(subcommand =>
+            subcommand.setName('disable').setDescription('Disable welcome messages'))
+        .addSubcommand(subcommand =>
+            subcommand.setName('test').setDescription('Send a test welcome message')),
 
     async execute(interaction) {
         try {
@@ -56,6 +60,43 @@ export default {
         }
 
         const subcommand = options.getSubcommand();
+
+        if (subcommand === 'disable') {
+            await updateWelcomeConfig(client, guild.id, { enabled: false });
+            return await InteractionHelper.safeEditReply(interaction, {
+                content: 'Welcome messages have been disabled for this server.'
+            });
+        }
+
+        if (subcommand === 'test') {
+            const config = await getWelcomeConfig(client, guild.id);
+            if (!config?.channelId) {
+                return await InteractionHelper.safeEditReply(interaction, {
+                    content: 'Set a welcome channel first with /welcome setup.'
+                });
+            }
+            const channel = await guild.channels.fetch(config.channelId).catch(() => null);
+            if (!channel?.isTextBased?.()) {
+                return await InteractionHelper.safeEditReply(interaction, {
+                    content: 'The configured welcome channel could not be found. Run /welcome setup again.'
+                });
+            }
+            const preview = formatWelcomeMessage(
+                config.welcomeMessage || 'Welcome {user} to {server}!',
+                { user: interaction.user, guild }
+            );
+            const embed = new EmbedBuilder()
+                .setColor(config.welcomeEmbed?.color || getColor('success'))
+                .setTitle(formatWelcomeMessage(config.welcomeEmbed?.title || 'Welcome!', { user: interaction.user, guild }))
+                .setDescription(preview)
+                .setThumbnail(interaction.user.displayAvatarURL())
+                .setTimestamp();
+            if (config.welcomeImage) embed.setImage(config.welcomeImage);
+            await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+            return await InteractionHelper.safeEditReply(interaction, {
+                content: 'Test welcome message sent to ' + channel + '.'
+            });
+        }
 
         if (subcommand === 'setup') {
             const channel = options.getChannel('channel');
