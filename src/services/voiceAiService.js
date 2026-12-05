@@ -215,7 +215,7 @@ async function handleSpeaker(session, userId) {
       member,
     };
     const answer = await askPrestoGPT(session.client, context, transcript);
-    const spoken = answer.replace(/\[\[GIF:[\s\S]*?\]\]/gi, '').replace(/https?:\/\/\S+/g, 'link').trim();
+    const spoken = answer.replace(/\[\[GIF:[\s\S]*?\]\]/gi, '').replace(/https?:\/\/\S+/g, 'link').trim().slice(0, 600);
     if (!spoken || session.closed) return;
     if (session.channel.isTextBased()) {
       await session.channel.send({
