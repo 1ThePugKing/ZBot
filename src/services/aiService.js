@@ -43,6 +43,24 @@ function getKnowledgeKey(guildId) {
   return `guild:${guildId}:ai:knowledge`;
 }
 
+function getEvolutionKey(userId) {
+  return `user:${userId}:ai:evolution`;
+}
+
+export async function getAiEvolution(client, userId) {
+  const saved = await client.db.get(getEvolutionKey(userId), {});
+  const interactions = Math.max(0, Number(saved?.interactions) || 0);
+  const stage = interactions >= 100 ? 'old friend' : interactions >= 30 ? 'regular' : interactions >= 8 ? 'familiar' : 'new acquaintance';
+  return { interactions, stage };
+}
+
+async function recordAiInteraction(client, userId) {
+  const current = await getAiEvolution(client, userId);
+  const next = { interactions: current.interactions + 1, lastSeenAt: new Date().toISOString() };
+  await client.db.set(getEvolutionKey(userId), next);
+  return { ...next, stage: next.interactions >= 100 ? 'old friend' : next.interactions >= 30 ? 'regular' : next.interactions >= 8 ? 'familiar' : 'new acquaintance' };
+}
+
 const MAX_SAVED_MEMORIES = 20;
 const MAX_MEMORY_LENGTH = 180;
 const MAX_SERVER_KNOWLEDGE_ENTRIES = 40;
@@ -54,10 +72,12 @@ function cleanText(value, maxLength) {
   return String(value ?? '').replace(/\u0000/g, '').trim().slice(0, maxLength);
 }
 
-function getSystemPrompt({ guildName, channelName, username, instructions, personality, memories, knowledge }) {
+function getSystemPrompt({ guildName, channelName, username, instructions, personality, memories, knowledge, relationshipStage }) {
   const serverContext = [
     `You are PrestoGPT, an AI assistant inside the Discord server "${cleanText(guildName, 100)}".`,
     `The person speaking is "${cleanText(username, 80)}".`,
+    'Your identity is PrestoGPT. You are an AI with a consistent identity, not a human. You are relaxed, curious, witty when appropriate, and comfortable having an ordinary conversation. You can express preferences as an AI, but never invent real-world experiences, a body, or human memories.',
+    `Your familiarity with this person is ${cleanText(relationshipStage || 'new acquaintance', 40)}. Let the conversation feel naturally more familiar over time, but never pretend to remember details that are not in the supplied conversation or explicitly saved memory.`,
     channelName ? `The current channel is "#${cleanText(channelName, 80)}".` : '',
     AI_PERSONALITIES[personality] || AI_PERSONALITIES.balanced,
     'When a GIF would genuinely improve a casual conversation, or the user asks you to send one, append a final line in exactly this format: [[GIF: short search query]]. Use this sparingly, never for serious or informational answers, and never explain the marker.',
@@ -182,7 +202,7 @@ function truncateReply(content) {
 }
 
 function checkCooldown(guildId, userId) {
-  const key = `${guildId}:${userId}`;
+  const key = `${guildId || 'dm'}:${userId}`;
   const now = Date.now();
   const nextAllowedAt = userCooldowns.get(key) || 0;
 
@@ -263,20 +283,22 @@ export async function askPrestoGPT(client, interaction, prompt, attachments = []
     throw error;
   }
 
-  const cooldown = checkCooldown(interaction.guildId, interaction.user.id);
+  const scopeId = interaction.guildId || 'dm';
+  const cooldown = checkCooldown(scopeId, interaction.user.id);
   if (cooldown > 0) {
     const error = new Error(`Please wait ${cooldown} seconds before asking again.`);
     error.code = 'AI_COOLDOWN';
     throw error;
   }
 
-  const conversationKey = getConversationKey(interaction.guildId, interaction.user.id);
-  const settingsKey = getSettingsKey(interaction.guildId);
-  const [savedHistory, settings, memories, knowledge] = await Promise.all([
+  const conversationKey = getConversationKey(scopeId, interaction.user.id);
+  const settingsKey = getSettingsKey(scopeId);
+  const [savedHistory, settings, memories, knowledge, evolution] = await Promise.all([
     client.db.get(conversationKey, []),
     client.db.get(settingsKey, {}),
-    getAiMemories(client, interaction.guildId, interaction.user.id),
-    getAiKnowledge(client, interaction.guildId),
+    getAiMemories(client, scopeId, interaction.user.id),
+    interaction.guildId ? getAiKnowledge(client, interaction.guildId) : Promise.resolve([]),
+    getAiEvolution(client, interaction.user.id),
   ]);
 
   const history = Array.isArray(savedHistory)
@@ -287,13 +309,14 @@ export async function askPrestoGPT(client, interaction, prompt, attachments = []
     {
       role: 'system',
       content: getSystemPrompt({
-        guildName: interaction.guild?.name || 'this server',
+        guildName: interaction.guild?.name || 'private direct messages',
         channelName: interaction.channel?.name || '',
         username: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
         instructions: settings?.instructions || '',
         personality: settings?.personality || 'presto',
         memories,
         knowledge,
+        relationshipStage: evolution.stage,
       }),
     },
     ...history,
@@ -366,5 +389,6 @@ export async function askPrestoGPT(client, interaction, prompt, attachments = []
   ].slice(-MAX_HISTORY_MESSAGES);
 
   await client.db.set(conversationKey, updatedHistory);
+  await recordAiInteraction(client, interaction.user.id);
   return cleanAnswer;
 }

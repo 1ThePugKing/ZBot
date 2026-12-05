@@ -29,7 +29,12 @@ export default {
   name: Events.MessageCreate,
   async execute(message, client) {
     try {
-      if (message.author.bot || !message.guild) return;
+      if (message.author.bot) return;
+
+      if (!message.guild) {
+        await handleDirectMessage(message, client);
+        return;
+      }
 
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
 
@@ -52,6 +57,61 @@ export default {
     }
   }
 };
+
+
+async function handleDirectMessage(message, client) {
+  if (!message.channel?.isDMBased?.() || message.author.bot || !message.content?.trim() && !message.attachments.size) return;
+  const content = message.content.trim();
+  if (/^(?:!reset|reset conversation|forget this conversation)$/i.test(content)) {
+    await client.db.delete(`guild:dm:ai:conversation:${message.author.id}`);
+    await message.reply("Fresh page. I've cleared our DM conversation history.").catch(() => {});
+    return;
+  }
+  if (/^!forget$/i.test(content)) {
+    await Promise.all([
+      client.db.delete(`guild:dm:ai:conversation:${message.author.id}`),
+      client.db.delete(`guild:dm:ai:memory:${message.author.id}`),
+      client.db.delete(`user:${message.author.id}:ai:evolution`),
+    ]);
+    await message.reply("I've cleared our DM history and the private memories saved from our DMs.").catch(() => {});
+    return;
+  }
+
+  if (!isAiConfigured()) {
+    await message.reply("I'm not connected to my AI provider right now. Try again later.").catch(() => {});
+    return;
+  }
+
+  const attachments = [...message.attachments.values()]
+    .filter((item) => item.contentType?.startsWith('image/'))
+    .slice(0, 3);
+  try {
+    await message.channel.sendTyping().catch(() => {});
+    const context = {
+      guildId: null,
+      guild: null,
+      channel: message.channel,
+      user: message.author,
+      member: null,
+    };
+    const prompt = content || 'Please describe the image I sent.';
+    const answer = await askPrestoGPT(client, context, prompt, attachments);
+    const { text: replyText, query: gifQuery } = extractGifDirective(answer);
+    let gif = null;
+    if (gifQuery) gif = await searchGif(gifQuery, client, null).catch(() => null);
+    await message.reply({
+      content: replyText || (gif ? "Here's one." : "I couldn't put together a reply just now."),
+      embeds: gif?.url ? [{ image: { url: gif.url }, footer: { text: 'Powered by GIPHY' } }] : [],
+      allowedMentions: { repliedUser: false },
+    });
+  } catch (error) {
+    const reply = error.code === 'AI_COOLDOWN'
+      ? error.message
+      : "I hit a snag. Give me a moment and try again.";
+    await message.reply({ content: reply, allowedMentions: { repliedUser: false } }).catch(() => {});
+    if (error.code !== 'AI_COOLDOWN') logger.warn('Error handling PrestoGPT DM:', error.message);
+  }
+}
 
 async function handleBotMention(message, client) {
   const botId = client.user?.id;
