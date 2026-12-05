@@ -45,7 +45,7 @@ export default {
     if (subcommand === 'list') {
       const gifs = await getCustomGifs(client, interaction.guildId);
       const content = gifs.length
-        ? gifs.map((gif, index) => `**${index + 1}. ${gif.name}** · ${gif.keywords}`).join('\\n')
+        ? gifs.map((gif, index) => `**${index + 1}. ${gif.name}** · ${gif.keywords}`).join('\n')
         : 'No GIFs have been saved yet. Use /gif save to add one.';
       return InteractionHelper.safeEditReply(interaction, { content: `**PrestoGPT GIF Collection (${gifs.length}/10)**\\n${content}` });
     }
